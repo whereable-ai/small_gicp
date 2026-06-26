@@ -46,18 +46,16 @@ void RegistrationPCL<PointSource, PointTarget>::setInputSource(const PointCloudS
   pcl::Registration<PointSource, PointTarget, Scalar>::setInputSource(cloud);
   source_tree_ = std::make_shared<KdTree<pcl::PointCloud<PointSource>>>(input_, KdTreeBuilderOMP(num_threads_));
   source_covs_.clear();
+  source_covs_shared_.reset();
   source_voxelmap_.reset();
 }
 
 template <typename PointSource, typename PointTarget>
 void RegistrationPCL<PointSource, PointTarget>::setInputTarget(const PointCloudTargetConstPtr& cloud) {
-  if (target_ == cloud) {
-    return;
-  }
-
   pcl::Registration<PointSource, PointTarget, Scalar>::setInputTarget(cloud);
   target_tree_ = std::make_shared<KdTree<pcl::PointCloud<PointTarget>>>(target_, KdTreeBuilderOMP(num_threads_));
   target_covs_.clear();
+  target_covs_shared_.reset();
   target_voxelmap_.reset();
 }
 
@@ -74,6 +72,7 @@ void RegistrationPCL<PointSource, PointTarget>::setSourceCovariances(const std::
   }
 
   source_covs_ = covs;
+  source_covs_shared_.reset();
 }
 
 template <typename PointSource, typename PointTarget>
@@ -89,10 +88,48 @@ void RegistrationPCL<PointSource, PointTarget>::setTargetCovariances(const std::
   }
 
   target_covs_ = covs;
+  target_covs_shared_.reset();
+}
+
+template <typename PointSource, typename PointTarget>
+void RegistrationPCL<PointSource, PointTarget>::setSourceCovariancesShared(
+    const std::shared_ptr<const std::vector<Eigen::Matrix4d>>& covs) {
+  if (input_ == nullptr) {
+    PCL_ERROR("[RegistrationPCL::setSourceCovariancesShared] Target cloud is not set\n");
+    return;
+  }
+
+  if (!covs || covs->size() != input_->size()) {
+    PCL_ERROR("[RegistrationPCL::setSourceCovariancesShared] Invalid number of covariances: %lu\n", covs ? covs->size() : 0);
+    return;
+  }
+
+  source_covs_.clear();
+  source_covs_shared_ = covs;
+}
+
+template <typename PointSource, typename PointTarget>
+void RegistrationPCL<PointSource, PointTarget>::setTargetCovariancesShared(
+    const std::shared_ptr<const std::vector<Eigen::Matrix4d>>& covs) {
+  if (target_ == nullptr) {
+    PCL_ERROR("[RegistrationPCL::setTargetCovariancesShared] Target cloud is not set\n");
+    return;
+  }
+
+  if (!covs || covs->size() != target_->size()) {
+    PCL_ERROR("[RegistrationPCL::setTargetCovariancesShared] Invalid number of covariances: %lu\n", covs ? covs->size() : 0);
+    return;
+  }
+
+  target_covs_.clear();
+  target_covs_shared_ = covs;
 }
 
 template <typename PointSource, typename PointTarget>
 const std::vector<Eigen::Matrix4d>& RegistrationPCL<PointSource, PointTarget>::getSourceCovariances() const {
+  if (source_covs_shared_) {
+    return *source_covs_shared_;
+  }
   if (source_covs_.empty()) {
     PCL_WARN("[RegistrationPCL::getSourceCovariances] Covariances are not estimated\n");
   }
@@ -102,6 +139,9 @@ const std::vector<Eigen::Matrix4d>& RegistrationPCL<PointSource, PointTarget>::g
 
 template <typename PointSource, typename PointTarget>
 const std::vector<Eigen::Matrix4d>& RegistrationPCL<PointSource, PointTarget>::getTargetCovariances() const {
+  if (target_covs_shared_) {
+    return *target_covs_shared_;
+  }
   if (target_covs_.empty()) {
     PCL_WARN("[RegistrationPCL::getTargetCovariances] Covariances are not estimated\n");
   }
@@ -114,6 +154,7 @@ void RegistrationPCL<PointSource, PointTarget>::swapSourceAndTarget() {
   input_.swap(target_);
   source_tree_.swap(target_tree_);
   source_covs_.swap(target_covs_);
+  source_covs_shared_.swap(target_covs_shared_);
   source_voxelmap_.swap(target_voxelmap_);
 }
 
@@ -122,6 +163,7 @@ void RegistrationPCL<PointSource, PointTarget>::clearSource() {
   input_.reset();
   source_tree_.reset();
   source_covs_.clear();
+  source_covs_shared_.reset();
   source_voxelmap_.reset();
 }
 
@@ -130,6 +172,7 @@ void RegistrationPCL<PointSource, PointTarget>::clearTarget() {
   target_.reset();
   target_tree_.reset();
   target_covs_.clear();
+  target_covs_shared_.reset();
   target_voxelmap_.reset();
 }
 
@@ -204,13 +247,22 @@ void RegistrationPCL<PointSource, PointTarget>::computeTransformation(PointCloud
     throw std::invalid_argument("FastGICP: destination cloud cannot be identical to source or target");
   }
 
-  PointCloudProxy<PointSource> source_proxy(*input_, source_covs_);
-  PointCloudProxy<PointTarget> target_proxy(*target_, target_covs_);
+  auto& source_covs =
+      source_covs_shared_
+          ? const_cast<std::vector<Eigen::Matrix4d>&>(*source_covs_shared_)
+          : source_covs_;
+  auto& target_covs =
+      target_covs_shared_
+          ? const_cast<std::vector<Eigen::Matrix4d>&>(*target_covs_shared_)
+          : target_covs_;
 
-  if (source_covs_.size() != input_->size()) {
+  PointCloudProxy<PointSource> source_proxy(*input_, source_covs);
+  PointCloudProxy<PointTarget> target_proxy(*target_, target_covs);
+
+  if (source_covs.size() != input_->size()) {
     estimate_covariances_omp(source_proxy, *source_tree_, k_correspondences_, num_threads_);
   }
-  if (target_covs_.size() != target_->size()) {
+  if (target_covs.size() != target_->size()) {
     estimate_covariances_omp(target_proxy, *target_tree_, k_correspondences_, num_threads_);
   }
 

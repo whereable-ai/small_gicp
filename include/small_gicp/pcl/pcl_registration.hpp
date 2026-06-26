@@ -76,6 +76,10 @@ public:
   void setSourceCovariances(const std::vector<Eigen::Matrix4d>& covs);
   /// @brief Set target point covariances.
   void setTargetCovariances(const std::vector<Eigen::Matrix4d>& covs);
+  /// @brief Set source point covariances without copying.
+  void setSourceCovariancesShared(const std::shared_ptr<const std::vector<Eigen::Matrix4d>>& covs);
+  /// @brief Set target point covariances without copying.
+  void setTargetCovariancesShared(const std::shared_ptr<const std::vector<Eigen::Matrix4d>>& covs);
   /// @brief Get source point covariances.
   const std::vector<Eigen::Matrix4d>& getSourceCovariances() const;
   /// @brief Get target point covariances.
@@ -107,6 +111,8 @@ protected:
 
   std::vector<Eigen::Matrix4d> target_covs_;  ///< Covariances of target points
   std::vector<Eigen::Matrix4d> source_covs_;  ///< Covariances of source points.
+  std::shared_ptr<const std::vector<Eigen::Matrix4d>> target_covs_shared_;  ///< Shared target covariances.
+  std::shared_ptr<const std::vector<Eigen::Matrix4d>> source_covs_shared_;  ///< Shared source covariances.
 
   RegistrationResult result_;  ///< Registration result.
 };
